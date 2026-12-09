@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NEO Copilot · 앱</title>
+<link rel="icon" href="assets/favicon.svg">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="assets/app.css">
+<script src="assets/theme.js"></script>
+</head>
+<body class="app">
+<header class="topbar">
+  <a class="brand" href="./"><span class="logo"></span>NEO Copilot</a>
+  <div class="pills"><span id="statusPill" class="pill">대기 중</span><span id="keyPill" class="pill"></span></div>
+  <div class="top-actions">
+    <button class="btn ghost small" id="btnHistory">기록</button>
+    <button class="btn ghost small" id="btnOverlay" title="회의 화면 옆에 띄우는 작은 창">오버레이</button>
+    <button class="btn ghost small" id="btnSettings">설정</button>
+    <button class="icon-btn" data-theme-toggle aria-label="테마 전환">◐</button>
+  </div>
+</header>
+<div class="notice" id="notice">
+  <span>🔒 API 키는 이 브라우저에만 저장되고 저희 서버로 전송되지 않습니다(서버가 없습니다). 오디오와 대화 내용은 내가 고른 AI 제공자(OpenAI 또는 Google)에게만 직접 전송됩니다.</span>
+  <button class="link" id="noticeClose">닫기</button>
+</div>
+<section class="controls">
+  <div class="src-group">
+    <button class="src-btn" id="btnMic"><span class="dot me"></span><span><b>마이크</b><small>내 목소리 → ‘나’</small></span><i class="lvl"></i></button>
+    <button class="src-btn" id="btnTab"><span class="dot them"></span><span><b>회의 오디오</b><small>탭·시스템 소리 → ‘상대방’</small></span><i class="lvl"></i></button>
+    <button class="btn" id="btnStop" disabled>■ 정지</button>
+  </div>
+  <div class="src-group">
+    <button class="btn ghost small" id="btnAudioHelp">회의 오디오 연결 방법</button>
+    <button class="btn ghost small" id="btnNew">새 세션</button>
+    <button class="btn primary" id="btnDemo">▶ 데모 보기</button>
+  </div>
+</section>
+<main class="workspace">
+  <section class="panel">
+    <div class="panel-head">
+      <h2>실시간 전사</h2>
+      <div class="head-tools">
+        <label class="switch"><input type="checkbox" data-set="translate"> 번역</label>
+        <select data-set="targetLang" class="lang-select" aria-label="번역 언어"></select>
+      </div>
+    </div>
+    <div class="transcript" id="transcript"></div>
+    <div class="interim" id="interim"></div>
+  </section>
+  <aside class="panel">
+    <div class="tabs">
+      <button class="tab active" data-tab="copilot">답변 코파일럿</button>
+      <button class="tab" data-tab="summary">요약</button>
+      <button class="tab" data-tab="context">상담 설정</button>
+    </div>
+    <div class="tab-body" data-pane="copilot">
+      <div class="pane-head">
+        <div class="seg" id="modeSeg"><button data-mode="consult">상담 어시스트</button><button data-mode="meeting">회의 코파일럿</button></div>
+        <button class="btn small" id="btnSuggest">추천 받기</button>
+      </div>
+      <div id="suggest"></div>
+    </div>
+    <div class="tab-body hidden" data-pane="summary">
+      <div class="pane-head"><span class="faint" id="sumTime">아직 요약이 없어요</span><button class="btn small" id="btnSummary">지금 요약</button></div>
+      <div id="summary"></div>
+    </div>
+    <div class="tab-body hidden" data-pane="context">
+      <label class="field">상담 목표
+        <span class="hint">이번 상담에서 달성하려는 것. 체크리스트와 다음 질문이 이 목표를 기준으로 만들어집니다.</span>
+        <textarea data-set="goal" rows="3" placeholder="예) 기업 교육 문의 고객의 인원·일정·예산을 파악하고 견적 요청까지 연결하기"></textarea>
+      </label>
+      <label class="field">참고 자료 (회사 FAQ, 상품·서비스 정보, 회의 배경 등)
+        <span class="hint">답변 추천은 이 자료와 대화 내용 안에서만 만들어집니다. 최대 약 12,000자까지 사용됩니다. <span id="kbCount"></span></span>
+        <textarea data-set="knowledge" rows="12" placeholder="예) 신임 리더 과정: 주 1회 2시간, 4주. 온라인 실시간/대면 선택 가능. 사전 성향 진단 포함 옵션. 견적은 인원·구성에 따라 별도 안내..."></textarea>
+      </label>
+      <div class="row"><button class="btn small" id="btnSampleKb">예시 자료 채우기</button><button class="btn small ghost" id="btnClearKb">비우기</button></div>
+    </div>
+  </aside>
+</main>
+
+<div class="modal" id="settingsModal" role="dialog" aria-modal="true">
+  <div class="modal-card">
+    <h3>설정</h3>
+    <p class="sub">API 키는 이 브라우저의 localStorage에만 저장됩니다. 공용 PC에서는 사용 후 ‘키 삭제’를 눌러 주세요.</p>
+    <label class="field">AI 제공자
+      <select data-set="provider"><option value="openai">OpenAI</option><option value="gemini">Google Gemini</option></select>
+    </label>
+    <div data-provider="openai">
+      <label class="field">OpenAI API 키<input type="password" data-set="openaiKey" placeholder="sk-..." autocomplete="off" spellcheck="false"></label>
+      <div class="row">
+        <label class="field">대화 모델 (번역·요약·추천)<input type="text" data-set="openaiModel" list="openaiModels"></label>
+        <label class="field">전사 모델<select data-set="sttModel"><option value="gpt-4o-mini-transcribe">gpt-4o-mini-transcribe</option><option value="gpt-4o-transcribe">gpt-4o-transcribe</option><option value="whisper-1">whisper-1</option></select></label>
+      </div>
+    </div>
+    <div data-provider="gemini">
+      <label class="field">Google Gemini API 키<input type="password" data-set="geminiKey" placeholder="AIza..." autocomplete="off" spellcheck="false"></label>
+      <label class="field">모델 (전사·번역·요약·추천)<input type="text" data-set="geminiModel" list="geminiModels"></label>
+    </div>
+    <div class="row" style="margin-bottom:14px"><button class="btn small" id="btnTestKey">연결 테스트</button><span class="key-status" id="keyStatus"></span></div>
+    <div class="row">
+      <label class="field">대화 언어 (전사)<select data-set="srcLang" class="lang-select" data-auto="1"></select></label>
+      <label class="field">내 언어 (요약·답변 추천)<select data-set="myLang" class="lang-select"></select></label>
+    </div>
+    <div class="row">
+      <label class="field">전사 단위(초)<span class="hint">짧을수록 빠르고, 길수록 정확합니다.</span><input type="number" min="3" max="10" step="1" data-set="segSec"></label>
+      <div style="flex:1;min-width:160px;font-size:13px">
+        <label class="switch" style="margin-bottom:8px"><input type="checkbox" data-set="autoSuggest"> 상대방 발화 후 자동 답변 추천</label><br>
+        <label class="switch"><input type="checkbox" data-set="autoSummary"> 45초마다 자동 요약</label>
+      </div>
+    </div>
+    <div class="modal-foot"><button class="btn small danger" id="btnClearKeys">키 삭제</button><button class="btn primary" data-close>완료</button></div>
+    <datalist id="openaiModels"><option value="gpt-4o-mini"><option value="gpt-4.1-mini"><option value="gpt-4.1"><option value="gpt-4o"></datalist>
+    <datalist id="geminiModels"><option value="gemini-2.5-flash"><option value="gemini-2.5-flash-lite"><option value="gemini-2.5-pro"></datalist>
+  </div>
+</div>
+
+<div class="modal" id="historyModal" role="dialog" aria-modal="true">
+  <div class="modal-card">
+    <h3>세션 기록</h3>
+    <p class="sub">이 브라우저에만 저장된 기록입니다. 브라우저 데이터를 지우면 함께 사라지니 필요한 기록은 내보내 두세요.</p>
+    <div id="historyList"></div>
+    <div class="modal-foot"><button class="btn small danger" id="btnClearHistory">전체 삭제</button><button class="btn primary" data-close>닫기</button></div>
+  </div>
+</div>
+
+<div class="modal" id="audioModal" role="dialog" aria-modal="true">
+  <div class="modal-card">
+    <h3>회의 오디오 연결 방법</h3>
+    <p class="sub">상대방 목소리는 브라우저의 화면 공유 기능으로 받아옵니다. 화면은 사용하지 않고 소리만 전사합니다. 회의 오디오 전사에는 API 키가 필요합니다.</p>
+    <div class="box"><h4>브라우저에서 여는 회의 (Google Meet, Zoom 웹, Teams 웹 등)</h4>
+      <ol><li>‘회의 오디오’를 누릅니다.</li><li>공유 창에서 <b>Chrome 탭</b>(Edge는 ‘탭’)을 고르고 회의 중인 탭을 선택합니다.</li><li>아래쪽의 <b>‘탭 오디오도 공유’</b> 스위치가 켜져 있는지 확인하고 공유를 누릅니다.</li></ol></div>
+    <div class="box"><h4>데스크톱 회의 앱 (Zoom, Teams 앱 등) · Windows</h4>
+      <ol><li>‘회의 오디오’를 누르고 <b>전체 화면</b>을 선택합니다.</li><li><b>‘시스템 오디오도 공유’</b>를 켜고 공유를 누릅니다.</li></ol></div>
+    <div class="box"><h4>알아 두세요</h4>
+      <ul><li>Chrome·Edge 데스크톱에서 지원됩니다. macOS는 탭 오디오만 공유할 수 있고, Safari·Firefox·모바일은 회의 오디오 캡처를 지원하지 않습니다.</li>
+      <li>스피커로 들으면 마이크에 상대방 목소리가 다시 들어가 중복 전사될 수 있어요. 이어폰 사용을 권장합니다.</li>
+      <li>대화를 기록하기 전에 상대방에게 알리고 동의를 받아 주세요.</li></ul></div>
+    <div class="modal-foot"><span></span><button class="btn primary" data-close>확인</button></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="assets/demo.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
