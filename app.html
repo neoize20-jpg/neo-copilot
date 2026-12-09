@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>NEO Copilot · 앱</title>
 <link rel="icon" href="assets/favicon.svg">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0c0e12">
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<script src="assets/pwa.js" defer></script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="assets/style.css">
 <link rel="stylesheet" href="assets/app.css">
@@ -15,6 +19,7 @@
   <a class="brand" href="./"><span class="logo"></span>NEO Copilot</a>
   <div class="pills"><span id="statusPill" class="pill">대기 중</span><span id="keyPill" class="pill"></span></div>
   <div class="top-actions">
+    <button class="btn ghost small" data-install hidden>앱으로 설치</button>
     <button class="btn ghost small" id="btnHistory">기록</button>
     <button class="btn ghost small" id="btnOverlay" title="회의 화면 옆에 띄우는 작은 창">오버레이</button>
     <button class="btn ghost small" id="btnSettings">설정</button>
@@ -32,9 +37,22 @@
     <button class="btn" id="btnStop" disabled>■ 정지</button>
   </div>
   <div class="src-group">
+    <div class="seg mode-top" role="tablist" aria-label="모드"><button data-mode="consult">상담</button><button data-mode="meeting">회의</button><button data-mode="phone">📞 전화 상담</button></div>
     <button class="btn ghost small" id="btnAudioHelp">회의 오디오 연결 방법</button>
     <button class="btn ghost small" id="btnNew">새 세션</button>
     <button class="btn primary" id="btnDemo">▶ 데모 보기</button>
+  </div>
+</section>
+<section class="prompter hidden" id="prompter" aria-live="polite">
+  <div>
+    <div class="pr-top"><span class="pr-label">지금 이렇게 말해 보세요</span><span id="prTags"></span><span class="pr-lat" id="prLatency"></span></div>
+    <div class="pr-reply" id="prReply"></div>
+    <div class="pr-q" id="prQ"></div>
+  </div>
+  <div class="pr-side">
+    <h5>빠른 응답 (클릭하면 복사)</h5>
+    <div class="chips" id="chips"></div>
+    <details><summary>이전 추천 <span id="prHistCount"></span></summary><div id="prHistList"></div></details>
   </div>
 </section>
 <main class="workspace">
@@ -57,7 +75,7 @@
     </div>
     <div class="tab-body" data-pane="copilot">
       <div class="pane-head">
-        <div class="seg" id="modeSeg"><button data-mode="consult">상담 어시스트</button><button data-mode="meeting">회의 코파일럿</button></div>
+        <div class="seg" id="modeSeg"><button data-mode="consult">상담 어시스트</button><button data-mode="meeting">회의 코파일럿</button><button data-mode="phone">전화 상담</button></div>
         <button class="btn small" id="btnSuggest">추천 받기</button>
       </div>
       <div id="suggest"></div>
@@ -92,6 +110,10 @@
       <div class="row">
         <label class="field">대화 모델 (번역·요약·추천)<input type="text" data-set="openaiModel" list="openaiModels"></label>
         <label class="field">전사 모델<select data-set="sttModel"><option value="gpt-4o-mini-transcribe">gpt-4o-mini-transcribe</option><option value="gpt-4o-transcribe">gpt-4o-transcribe</option><option value="whisper-1">whisper-1</option></select></label>
+      </div>
+      <div class="row">
+        <label class="field">실시간 전사 엔진<span class="hint">실시간은 말하는 동안 글자가 바로 뜹니다(OpenAI 전용).</span><select data-set="rtEngine"><option value="realtime">실시간 스트리밍 (Realtime API)</option><option value="chunk">구간 전사 (몇 초 단위)</option></select></label>
+        <label class="field">실시간 전사 모델<select data-set="rtModel"><option value="gpt-live-transcribe">gpt-live-transcribe (권장·최저 지연)</option><option value="gpt-4o-mini-transcribe">gpt-4o-mini-transcribe (서버 VAD)</option><option value="gpt-4o-transcribe">gpt-4o-transcribe (서버 VAD)</option></select></label>
       </div>
     </div>
     <div data-provider="gemini">
@@ -138,6 +160,46 @@
       <li>스피커로 들으면 마이크에 상대방 목소리가 다시 들어가 중복 전사될 수 있어요. 이어폰 사용을 권장합니다.</li>
       <li>대화를 기록하기 전에 상대방에게 알리고 동의를 받아 주세요.</li></ul></div>
     <div class="modal-foot"><span></span><button class="btn primary" data-close>확인</button></div>
+  </div>
+</div>
+
+<div class="modal" id="phoneModal" role="dialog" aria-modal="true">
+  <div class="modal-card">
+    <h3>전화 상담 연결 방법</h3>
+    <p class="sub">유선 전화 소리를 PC로 가져오는 방법은 세 가지예요. 통화 중 실시간 추천을 쓰려면 OpenAI 키(실시간 전사)를 권장합니다.</p>
+    <div class="box"><h4>① 스피커폰 + PC 마이크 (바로 가능)</h4>
+      <ul><li>전화기를 스피커폰으로 켜고, PC 마이크를 전화기 스피커와 내 입 사이(30~50cm)에 둡니다.</li>
+      <li>아래 ‘마이크 소리’를 <b>AI가 상담원/고객 구분</b>으로 두면 발화마다 화자를 자동으로 붙입니다. 틀리면 이름표를 클릭해 바꾸세요.</li>
+      <li><b>에코 제거</b>는 PC 스피커 소리를 지우는 기능이라 전화기 스피커에서 나오는 고객 목소리까지 줄일 수 있어요. 고객 목소리가 작게·끊겨 전사되면 끄고 비교해 보세요.</li>
+      <li>주변이 시끄러우면 <b>소음 억제</b>를 켜고, 고객 목소리가 작으면 <b>자동 음량</b>을 켜 두세요.</li></ul></div>
+    <div class="box"><h4>② USB 전화 녹음 어댑터 (가장 깨끗함)</h4>
+      <ul><li>전화기 본체와 수화기 선 사이에 연결하고 PC USB에 꽂습니다.</li>
+      <li>아래 ‘마이크 장치’에서 어댑터를 고르고, ‘마이크 소리’는 <b>AI가 구분</b>으로 둡니다(양쪽 목소리가 함께 들어옵니다).</li></ul></div>
+    <div class="box"><h4>③ 인터넷 전화(070) PC 소프트폰</h4>
+      <ul><li>‘PC 오디오’를 눌러 전체 화면 + <b>시스템 오디오 공유</b>를 켜면(Windows Chrome·Edge) 고객 목소리가 따로 들어옵니다.</li>
+      <li>‘마이크 소리’는 <b>항상 상담원</b>, ‘PC 오디오’는 <b>항상 고객</b>으로 두면 화자가 정확히 나뉩니다.</li></ul></div>
+    <div class="row">
+      <label class="field">마이크 장치<select id="micDevice" data-set="micDeviceId"><option value="">기본 마이크</option></select></label>
+      <button class="btn small" id="btnRefreshDev" style="margin-top:8px">장치 목록 새로고침</button>
+    </div>
+    <div class="row">
+      <label class="field">마이크 소리는<select data-set="micRole"><option value="auto">AI가 상담원/고객 구분 (스피커폰·어댑터)</option><option value="me">항상 상담원 (나)</option><option value="them">항상 고객</option></select></label>
+      <label class="field">PC 오디오는<select data-set="tabRole"><option value="them">항상 고객 (소프트폰)</option><option value="me">항상 상담원 (나)</option><option value="auto">AI가 구분</option></select></label>
+    </div>
+    <div class="field-check">
+      <label class="switch"><input type="checkbox" data-set="micEC"> 에코 제거</label>
+      <label class="switch"><input type="checkbox" data-set="micNS"> 소음 억제</label>
+      <label class="switch"><input type="checkbox" data-set="micAGC"> 자동 음량</label>
+      <span class="faint">바꾼 설정은 마이크를 다시 켜면 적용됩니다.</span>
+    </div>
+    <div class="row">
+      <label class="field">실시간 전사<select data-set="rtEngine"><option value="realtime">실시간 스트리밍 (OpenAI Realtime)</option><option value="chunk">구간 전사</option></select></label>
+      <label class="field">AI 소음 감소<select data-set="rtNoise"><option value="far_field">원거리 마이크 (스피커폰)</option><option value="near_field">근거리 (헤드셋)</option><option value="off">끄기</option></select></label>
+      <label class="field">발화 끝 판단(ms)<span class="hint">짧을수록 추천이 빨리 뜨지만 말이 잘릴 수 있어요.</span><input type="number" min="300" max="1500" step="50" data-set="rtSilenceMs"></label>
+    </div>
+    <label class="field">빠른 응답 문구 (한 줄에 하나)<textarea data-set="quickPhrases" rows="5"></textarea></label>
+    <div class="box"><h4>녹음·기록 고지</h4><ul><li>통화 내용을 AI로 받아 적을 때는 통화 시작 시 “상담 품질 향상을 위해 통화 내용이 기록될 수 있습니다”처럼 고객에게 알리고 동의를 받으세요. 개인정보 처리는 회사 정책과 관련 법령을 따라 주세요.</li></ul></div>
+    <div class="modal-foot"><span></span><button class="btn primary" data-close>완료</button></div>
   </div>
 </div>
 

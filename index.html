@@ -6,6 +6,10 @@
 <title>NEO Copilot · 회의와 상담을 돕는 AI 코파일럿</title>
 <meta name="description" content="실시간 전사, 번역, 요약, 답변 추천까지. 회의와 상담 옆에서 돕는 브라우저 AI 코파일럿, NEO Copilot.">
 <link rel="icon" href="assets/favicon.svg">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0c0e12">
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<script src="assets/pwa.js" defer></script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="assets/style.css">
 <script src="assets/theme.js"></script>
@@ -18,6 +22,7 @@
     <a class="hide-m" href="#how">사용 방법</a>
     <a class="hide-m" href="#faq">FAQ</a>
     <button class="icon-btn" data-theme-toggle aria-label="테마 전환">◐</button>
+    <button class="btn small" data-install hidden>앱으로 설치</button>
     <a class="btn primary small" href="app.html">앱 열기</a>
   </div>
 </div></nav>
@@ -60,12 +65,15 @@
 </div></section>
 
 <section class="block"><div class="wrap">
-  <div class="sec-head"><h2>상황에 맞게 두 가지 모드</h2><p>같은 화면에서 버튼 하나로 전환합니다.</p></div>
-  <div class="grid2">
+  <div class="sec-head"><h2>상황에 맞게 세 가지 모드</h2><p>같은 화면에서 버튼 하나로 전환합니다.</p></div>
+  <div class="grid3">
     <div class="card"><span class="mode-tag">회의 코파일럿</span><h3>회의와 미팅을 놓치지 않게</h3><p>질문을 받았을 때 바로 쓸 수 있는 답변과, 회의에서 짚어 볼 만한 포인트를 제안합니다.</p>
       <ul><li>화상 회의, 외국어 미팅, 인터뷰</li><li>결정사항과 할 일 자동 정리</li><li>회의 배경 자료를 넣어 맥락 있는 답변</li></ul></div>
     <div class="card"><span class="mode-tag">상담 어시스트</span><h3>상담을 목표까지 차근차근</h3><p>상담 목표와 참고 자료를 바탕으로 답변, 다음에 물어볼 질문, 아직 확인하지 못한 항목을 알려 줍니다.</p>
       <ul><li>고객 상담, 교육·서비스 문의, 영업 미팅</li><li>회사 FAQ·상품 정보 안에서만 답변</li><li>확인할 항목 체크리스트</li></ul></div>
+    <div class="card"><span class="mode-tag">전화 상담</span><h3>유선 전화도 통화 중에 바로</h3><p>스피커폰이나 USB 녹음 어댑터로 들어온 통화를 실시간으로 받아 적고, 고객 말이 끝나는 순간 할 말을 화면에 크게 띄워 줍니다.</p>
+      <ul><li>AI가 상담원·고객 자동 구분</li><li>고객 의도·감정 태그 (불만·문의·가격·일정)</li><li>빠른 응답 문구 원클릭</li></ul>
+      <p style="margin-top:12px"><a class="btn small" href="app.html#phone-demo">전화 데모 보기</a></p></div>
   </div>
 </div></section>
 

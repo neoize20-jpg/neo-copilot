@@ -9,7 +9,7 @@ const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
 const LANGS = { ko: '한국어', en: 'English', ja: '日本語', zh: '中文', es: 'Español', fr: 'Français', de: 'Deutsch', vi: 'Tiếng Việt' };
 const LANG_EN = { ko: 'Korean', en: 'English', ja: 'Japanese', zh: 'Chinese', es: 'Spanish', fr: 'French', de: 'German', vi: 'Vietnamese' };
 const SPEECH_LOCALE = { ko: 'ko-KR', en: 'en-US', ja: 'ja-JP', zh: 'zh-CN', es: 'es-ES', fr: 'fr-FR', de: 'de-DE', vi: 'vi-VN' };
-const DEFAULTS = { provider: 'openai', openaiKey: '', geminiKey: '', openaiModel: 'gpt-4o-mini', sttModel: 'gpt-4o-mini-transcribe', geminiModel: 'gemini-2.5-flash', srcLang: 'ko', myLang: 'ko', targetLang: 'en', translate: true, autoSuggest: true, autoSummary: true, mode: 'consult', knowledge: '', goal: '', segSec: 4, noticeHidden: false };
+const DEFAULTS = { provider: 'openai', openaiKey: '', geminiKey: '', openaiModel: 'gpt-4o-mini', sttModel: 'gpt-4o-mini-transcribe', geminiModel: 'gemini-2.5-flash', srcLang: 'ko', myLang: 'ko', targetLang: 'en', translate: true, autoSuggest: true, autoSummary: true, mode: 'consult', knowledge: '', goal: '', segSec: 4, noticeHidden: false, rtEngine: 'realtime', rtModel: 'gpt-live-transcribe', rtNoise: 'far_field', rtSilenceMs: 600, micRole: 'auto', tabRole: 'them', micDeviceId: '', micEC: true, micNS: true, micAGC: true, quickPhrases: '잠시만요, 바로 확인해 보겠습니다.\n네, 말씀하신 내용 잘 이해했습니다.\n불편을 드려 정말 죄송합니다.\n확인 후 오늘 중으로 다시 연락드리겠습니다.\n자료는 이메일로 정리해서 보내드릴게요.\n담당자에게 바로 연결해 드리겠습니다.' };
 // Common Whisper hallucinations on near-silent audio
 const HALLU = ['시청해 주셔서 감사합니다', '시청해주셔서 감사합니다', '구독과 좋아요', '구독 좋아요', 'MBC 뉴스', '자막 제공', '자막 by', 'Thanks for watching', 'Thank you for watching'];
 
@@ -31,7 +31,7 @@ function apiKey() { return String(S.provider === 'gemini' ? S.geminiKey : S.open
 function hasKey() { return !!apiKey(); }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function hms(t) { const d = new Date(t); const p = n => String(n).padStart(2, '0'); return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()); }
-function whoLabel(w) { return w === 'me' ? '나' : '상대방'; }
+function whoLabel(w) { if (w === 'unk') return '분류 중…'; if (session && session.mode === 'phone') return w === 'me' ? '상담원' : '고객'; return w === 'me' ? '나' : '상대방'; }
 function toast(msg, kind) { const el = $('#toast'); el.textContent = msg; el.className = 'toast show ' + (kind || ''); clearTimeout(toast.t); toast.t = setTimeout(() => { el.className = 'toast'; }, 4200); }
 function newSession() { return { id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), title: '', startedAt: Date.now(), mode: S.mode, items: [], summary: null, suggest: null, demo: false }; }
 function arr(x) { return Array.isArray(x) ? x.map(v => typeof v === 'string' ? v : (v && (v.text || v.item || v.content)) || '').map(s => String(s).trim()).filter(Boolean) : []; }
@@ -120,7 +120,7 @@ function addItem(who, text, t) {
   if (!text) return null;
   if (text.length < 40 && HALLU.some(h => text.indexOf(h) >= 0)) return null;
   if (session.viewOnly) { session = newSession(); }
-  const it = { id: 'u' + Math.random().toString(36).slice(2, 10), who: who, text: text, t: t || Date.now(), tr: null, trLang: null, fresh: true };
+  const it = { id: 'u' + Math.random().toString(36).slice(2, 10), who: who === 'auto' ? 'unk' : who, text: text, t: t || Date.now(), tr: null, trLang: null, fresh: true, finalAt: performance.now() };
   session.items.push(it);
   session.items.sort((a, b) => a.t - b.t);
   if (!session.title) session.title = text.slice(0, 34);
@@ -130,6 +130,7 @@ function addItem(who, text, t) {
 }
 function onUtterance(it) {
   if (session.demo) return;
+  if (session.mode === 'phone') { phoneTurn(it); return; }
   if (S.translate && hasKey() && S.targetLang !== S.srcLang) translateItem(it);
   if (S.autoSuggest && hasKey() && (it.who === 'them' || !sources.display)) {
     clearTimeout(suggestDebounce);
@@ -150,7 +151,7 @@ function transcriptText(limit) {
   return items.map(i => '[' + hms(i.t) + '] ' + whoLabel(i.who) + ': ' + i.text).join('\n');
 }
 function uttHTML(i, compact) {
-  return '<div class="utt ' + i.who + (i.fresh && !compact ? ' fresh' : '') + '"><div class="meta"><b>' + whoLabel(i.who) + '</b><span>' + hms(i.t) + '</span></div>' + esc(i.text) +
+  return '<div class="utt ' + i.who + (i.fresh && !compact ? ' fresh' : '') + '"><div class="meta">' + (session.mode === 'phone' && !compact ? '<button class="relabel" data-relabel="' + i.id + '" title="클릭해서 화자 바꾸기">' + whoLabel(i.who) + '</button>' : '<b>' + whoLabel(i.who) + '</b>') + '<span>' + hms(i.t) + '</span>' + (session.mode === 'phone' ? tagHTML(i) : '') + '</div>' + esc(i.text) +
     (i.tr ? '<div class="tr">' + esc(i.tr) + '</div>' : '') + '</div>';
 }
 function renderTranscript() {
@@ -250,8 +251,8 @@ function pickMime() {
 }
 // Records the stream in self-contained N-second files (stop/restart) so every segment is a valid audio file.
 class Segmenter {
-  constructor(stream, who) {
-    this.stream = stream; this.who = who; this.on = true; this.mime = pickMime(); this.voiced = 0;
+  constructor(stream, who, kind) {
+    this.stream = stream; this.who = who; this.kind = kind || (who === 'me' ? 'mic' : 'display'); this.on = true; this.mime = pickMime(); this.voiced = 0;
     try {
       this.ctx = new (window.AudioContext || window.webkitAudioContext)();
       const src = this.ctx.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));
@@ -262,7 +263,7 @@ class Segmenter {
         let s = 0; for (let k = 0; k < this.buf.length; k++) s += this.buf[k] * this.buf[k];
         const rms = Math.sqrt(s / this.buf.length);
         if (rms > 0.012) this.voiced++;
-        setLevel(this.who, Math.min(1, rms * 8));
+        setLevel(this.kind, Math.min(1, rms * 8));
       }, 100);
     } catch (e) { this.voiced = 999; }
     this.next();
@@ -270,7 +271,7 @@ class Segmenter {
   next() {
     if (!this.on) return;
     const tracks = this.stream.getAudioTracks().filter(t => t.readyState === 'live');
-    if (!tracks.length) { stopSource(this.who === 'me' ? 'mic' : 'display'); return; }
+    if (!tracks.length) { stopSource(this.kind); return; }
     const rec = new MediaRecorder(new MediaStream(tracks), this.mime ? { mimeType: this.mime } : undefined);
     const chunks = []; const t0 = Date.now();
     if (this.meter) this.voiced = 0;
@@ -288,7 +289,7 @@ class Segmenter {
     this.on = false; clearTimeout(this.timer); clearInterval(this.meter);
     if (this.rec && this.rec.state !== 'inactive') this.rec.stop();
     if (this.ctx) this.ctx.close().catch(() => {});
-    setLevel(this.who, 0);
+    setLevel(this.kind, 0);
   }
 }
 let pendingSTT = 0;
@@ -298,7 +299,7 @@ function sendSegment(blob, who, t0) {
   transcribe(blob).then(text => { addItem(who, text, t0); }).catch(e => { toast('전사 실패: ' + e.message, 'err'); })
     .finally(() => { pendingSTT--; updateUI(); });
 }
-function setLevel(who, v) { const b = who === 'me' ? $('#btnMic') : $('#btnTab'); if (b) b.style.setProperty('--lvl', v.toFixed(2)); }
+function setLevel(kind, v) { const b = kind === 'mic' ? $('#btnMic') : $('#btnTab'); if (b) b.style.setProperty('--lvl', v.toFixed(2)); }
 
 function startWebSpeech() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -332,8 +333,10 @@ async function toggleMic() {
   if (hasKey()) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) { toast('이 브라우저는 마이크 녹음을 지원하지 않아요', 'err'); return; }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-      sources.mic = { stream: stream, seg: new Segmenter(stream, 'me') };
+      let stream;
+      try { stream = await navigator.mediaDevices.getUserMedia(micConstraints(true)); }
+      catch (e1) { if (!S.micDeviceId) throw e1; toast('선택한 마이크를 찾지 못해 기본 마이크를 사용합니다'); stream = await navigator.mediaDevices.getUserMedia(micConstraints(false)); }
+      sources.mic = makeRecognizer(stream, micRole(), 'mic');
     } catch (e) { toast('마이크를 사용할 수 없어요: ' + (e.message || e.name), 'err'); return; }
   } else {
     if (!startWebSpeech()) return;
@@ -356,13 +359,14 @@ async function toggleDisplay() {
     openModal('audioModal'); return;
   }
   stream.getTracks().forEach(t => { t.addEventListener('ended', () => { if (sources.display && sources.display.stream === stream) stopSource('display'); }); });
-  sources.display = { stream: stream, seg: new Segmenter(stream, 'them') };
+  sources.display = makeRecognizer(stream, tabRole(), 'display');
   started();
 }
 function stopSource(kind) {
   const s = sources[kind]; if (!s) return;
   sources[kind] = null;
   if (s.seg) s.seg.stop();
+  if (s.rt) s.rt.stop();
   if (s.sr) { try { s.sr.stop(); } catch (e) {} setInterim(''); }
   if (s.stream) setTimeout(() => s.stream.getTracks().forEach(t => t.stop()), 200);
   if (!sources.mic && !sources.display) stopped();
@@ -414,7 +418,7 @@ function runDemo() {
   step();
   updateUI();
 }
-function stopDemo() { demoRunning = false; demoTimers.forEach(clearTimeout); demoTimers = []; busy.suggest = false; renderSuggest(); updateUI(); }
+function stopDemo() { Object.keys(interimBy).forEach(k => delete interimBy[k]); setInterim(''); if (phone.current) phone.current.streaming = false; renderPrompter(); demoRunning = false; demoTimers.forEach(clearTimeout); demoTimers = []; busy.suggest = false; renderSuggest(); updateUI(); }
 
 /* ================= History ================= */
 function loadHistory() { try { return JSON.parse(localStorage.getItem(LS_HIST) || '[]'); } catch (e) { return []; } }
@@ -515,19 +519,341 @@ function renderOverlay() {
   if (!overlayWin || overlayWin.closed) return;
   const d = overlayWin.document; const body = d.getElementById('ovBody'); if (!body) return;
   const st = d.getElementById('ovStatus'); if (st) st.textContent = statusText();
-  let h = '<div class="ov-sec">최근 대화</div>' + (session.items.length ? session.items.slice(-4).map(i => uttHTML(i, true)).join('') : '<div class="faint">아직 대화가 없어요</div>');
-  if (session.suggest) h += '<div class="ov-sec">추천</div>' + suggestHTML(session.suggest, true);
+  let h = '';
+  if (isPhone() && phone.current) h += '<div class="ov-sec">지금 할 말</div><div class="ov-reply">' + esc(phone.current.reply) + '</div>' + (phone.current.question ? '<div class="faint">다음 질문 · ' + esc(phone.current.question) + '</div>' : '');
+  h += '<div class="ov-sec">최근 대화</div>' + (session.items.length ? session.items.slice(-4).map(i => uttHTML(i, true)).join('') : '<div class="faint">아직 대화가 없어요</div>');
+  if (session.suggest && !isPhone()) h += '<div class="ov-sec">추천</div>' + suggestHTML(session.suggest, true);
   body.innerHTML = h; body.scrollTop = body.scrollHeight;
 }
 document.addEventListener('themechange', e => { if (overlayWin && !overlayWin.closed) overlayWin.document.documentElement.setAttribute('data-theme', e.detail); });
+
+
+/* ================= Phone consultation mode ================= */
+const phone = { current: null, history: [], abort: null };
+const INTENTS = ['불만', '문의', '가격', '일정', '기타'];
+const EMOTIONS = ['차분', '긍정', '불안', '불만', '급함'];
+const interimBy = {};
+function isPhone() { return session.mode === 'phone'; }
+function setInterimFor(kind, text) {
+  if (text) interimBy[kind] = text; else delete interimBy[kind];
+  setInterim(Object.keys(interimBy).map(k => interimBy[k]).filter(Boolean).join('  /  '));
+}
+function micRole() { return isPhone() ? (S.micRole || 'auto') : 'me'; }
+function tabRole() { return isPhone() ? (S.tabRole || 'them') : 'them'; }
+function useRealtime() { return S.provider === 'openai' && hasKey() && S.rtEngine === 'realtime' && !!window.RTCPeerConnection; }
+function micConstraints(withDevice) {
+  const a = { echoCancellation: !!S.micEC, noiseSuppression: !!S.micNS, autoGainControl: !!S.micAGC, channelCount: 1 };
+  if (withDevice && S.micDeviceId) a.deviceId = { exact: S.micDeviceId };
+  return { audio: a };
+}
+function quickPhrases() { return String(S.quickPhrases || '').split('\n').map(s => s.trim()).filter(Boolean).slice(0, 12); }
+
+// OpenAI Realtime API — transcription session over WebRTC.
+// Docs: POST /v1/realtime/client_secrets {session:{type:'transcription',...}} -> {value}; POST /v1/realtime/calls (SDP, Bearer value);
+// events on the 'oai-events' data channel: conversation.item.input_audio_transcription.delta / .completed / .failed.
+class RealtimeSTT {
+  constructor(stream, who, kind) {
+    this.stream = stream; this.who = who; this.kind = kind; this.on = true; this.ready = false;
+    this.partial = {}; this.order = []; this.t0 = {}; this.live = S.rtModel === 'gpt-live-transcribe';
+    this.meter();
+    this.start().catch(e => {
+      if (!this.on) return;
+      toast('실시간 전사 연결 실패: ' + e.message + ' → 기본(구간) 전사로 전환합니다', 'err');
+      this.fallback();
+    });
+  }
+  meter() {
+    try {
+      this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const src = this.ctx.createMediaStreamSource(new MediaStream(this.stream.getAudioTracks()));
+      this.an = this.ctx.createAnalyser(); this.an.fftSize = 1024; src.connect(this.an);
+      const buf = new Float32Array(this.an.fftSize);
+      this.floor = 0.006; this.speaking = false; this.lastVoice = 0; this.turnStart = 0;
+      this.timer = setInterval(() => {
+        this.an.getFloatTimeDomainData(buf);
+        let s = 0; for (let k = 0; k < buf.length; k++) s += buf[k] * buf[k];
+        const rms = Math.sqrt(s / buf.length);
+        setLevel(this.kind, Math.min(1, rms * 8));
+        if (!this.live || !this.ready) return;
+        // client-side VAD: gpt-live-transcribe needs manual input_audio_buffer.commit per turn
+        const now = performance.now();
+        if (!this.speaking) this.floor = this.floor * 0.98 + Math.min(rms, 0.05) * 0.02;
+        const thr = Math.max(0.012, this.floor * 2.5);
+        if (rms > thr) { if (!this.speaking) { this.speaking = true; this.turnStart = now; } this.lastVoice = now; }
+        if (this.speaking && (now - this.lastVoice > (+S.rtSilenceMs || 600) || now - this.turnStart > 15000)) {
+          this.speaking = false;
+          if (now - this.turnStart > 250) this.send({ type: 'input_audio_buffer.commit' });
+        }
+      }, 50);
+    } catch (e) {}
+  }
+  async start() {
+    const lang = S.srcLang !== 'auto' ? S.srcLang : null;
+    const tr = { model: S.rtModel };
+    if (this.live) { if (lang) tr.languages = [lang]; } else if (lang) tr.language = lang;
+    if (S.rtModel !== 'gpt-realtime-whisper') tr.prompt = '전화 상담 통화입니다. 상담원과 고객의 대화를 그대로 받아 적습니다.';
+    const input = { transcription: tr, turn_detection: this.live ? null : { type: 'server_vad', threshold: 0.5, prefix_padding_ms: 300, silence_duration_ms: +S.rtSilenceMs || 600 } };
+    input.noise_reduction = S.rtNoise === 'off' ? null : { type: S.rtNoise || 'far_field' };
+    const res = await fetch(OPENAI + '/realtime/client_secrets', {
+      method: 'POST', headers: { 'Authorization': 'Bearer ' + apiKey(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expires_after: { anchor: 'created_at', seconds: 600 }, session: { type: 'transcription', audio: { input: input } } })
+    });
+    if (!res.ok) throw new Error(await readError(res));
+    const j = await res.json();
+    const secret = j.value || (j.client_secret && j.client_secret.value);
+    if (!secret) throw new Error('client secret을 받지 못했어요');
+    if (!this.on) return;
+    const pc = new RTCPeerConnection(); this.pc = pc;
+    this.stream.getAudioTracks().forEach(t => pc.addTrack(t, this.stream));
+    const dc = pc.createDataChannel('oai-events'); this.dc = dc;
+    dc.addEventListener('open', () => { this.ready = true; updateUI(); });
+    dc.addEventListener('message', e => { try { this.onEvent(JSON.parse(e.data)); } catch (err) {} });
+    pc.addEventListener('connectionstatechange', () => {
+      if (this.on && (pc.connectionState === 'failed' || pc.connectionState === 'closed')) { toast('실시간 연결이 끊겨 기본 전사로 전환합니다', 'err'); this.fallback(); }
+    });
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    const ans = await fetch(OPENAI + '/realtime/calls', { method: 'POST', body: offer.sdp, headers: { 'Authorization': 'Bearer ' + secret, 'Content-Type': 'application/sdp' } });
+    if (!ans.ok) throw new Error(await readError(ans));
+    await pc.setRemoteDescription({ type: 'answer', sdp: await ans.text() });
+  }
+  send(ev) { try { if (this.dc && this.dc.readyState === 'open') this.dc.send(JSON.stringify(ev)); } catch (e) {} }
+  showPartial() { setInterimFor(this.kind, this.order.map(id => this.partial[id] || '').join(' ').trim()); }
+  onEvent(ev) {
+    const t = ev.type;
+    if (t === 'input_audio_buffer.speech_started' || t === 'input_audio_buffer.committed') { if (ev.item_id && !this.t0[ev.item_id]) this.t0[ev.item_id] = Date.now(); }
+    if (t === 'conversation.item.input_audio_transcription.delta') {
+      if (this.order.indexOf(ev.item_id) < 0) { this.order.push(ev.item_id); if (!this.t0[ev.item_id]) this.t0[ev.item_id] = Date.now(); }
+      this.partial[ev.item_id] = (this.partial[ev.item_id] || '') + (ev.delta || '');
+      this.showPartial();
+    } else if (t === 'conversation.item.input_audio_transcription.completed') {
+      const text = ev.transcript != null ? ev.transcript : (this.partial[ev.item_id] || '');
+      const at = this.t0[ev.item_id] || Date.now();
+      delete this.partial[ev.item_id]; delete this.t0[ev.item_id];
+      this.order = this.order.filter(x => x !== ev.item_id);
+      this.showPartial();
+      addItem(this.who, text, at);
+    } else if (t === 'conversation.item.input_audio_transcription.failed') {
+      delete this.partial[ev.item_id]; this.order = this.order.filter(x => x !== ev.item_id); this.showPartial();
+    } else if (t === 'error') {
+      toast('실시간 전사 오류: ' + ((ev.error && ev.error.message) || '알 수 없는 오류'), 'err');
+    }
+  }
+  fallback() {
+    const stream = this.stream, who = this.who, kind = this.kind;
+    this.stop(true);
+    if (sources[kind] && sources[kind].rt === this) { sources[kind] = { stream: stream, seg: new Segmenter(stream, who, kind) }; updateUI(); }
+  }
+  stop() {
+    this.on = false; this.ready = false; clearInterval(this.timer);
+    try { if (this.dc) this.dc.close(); } catch (e) {}
+    try { if (this.pc) this.pc.close(); } catch (e) {}
+    if (this.ctx) this.ctx.close().catch(() => {});
+    setLevel(this.kind, 0); setInterimFor(this.kind, '');
+  }
+}
+function makeRecognizer(stream, who, kind) {
+  return useRealtime() ? { stream: stream, rt: new RealtimeSTT(stream, who, kind) } : { stream: stream, seg: new Segmenter(stream, who, kind) };
+}
+
+/* ---- streaming LLM (SSE) ---- */
+async function readSSE(res, onData) {
+  const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = '';
+  for (;;) {
+    const r = await reader.read(); if (r.done) break;
+    buf += dec.decode(r.value, { stream: true });
+    let idx;
+    while ((idx = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, idx).replace(/\r$/, ''); buf = buf.slice(idx + 1);
+      if (line.indexOf('data:') !== 0) continue;
+      const data = line.slice(5).trim();
+      if (!data || data === '[DONE]') continue;
+      try { onData(JSON.parse(data)); } catch (e) {}
+    }
+  }
+}
+async function llmStream(system, user, onDelta, signal) {
+  if (!hasKey()) throw new Error('API 키가 없습니다');
+  if (S.provider === 'openai') {
+    const res = await fetch(OPENAI + '/chat/completions', {
+      method: 'POST', signal: signal, headers: { 'Authorization': 'Bearer ' + apiKey(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: S.openaiModel.trim(), temperature: 0.3, stream: true, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] })
+    });
+    if (!res.ok) throw new Error(await readError(res));
+    await readSSE(res, j => { const d = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content; if (d) onDelta(d); });
+    return;
+  }
+  const gc = { temperature: 0.3 };
+  if (/flash/.test(S.geminiModel)) gc.thinkingConfig = { thinkingBudget: 0 };
+  const res = await fetch(GEMINI + '/models/' + encodeURIComponent(S.geminiModel.trim()) + ':streamGenerateContent?alt=sse', {
+    method: 'POST', signal: signal, headers: { 'x-goog-api-key': apiKey(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: gc })
+  });
+  if (!res.ok) throw new Error(await readError(res));
+  await readSSE(res, j => { const d = geminiText(j); if (d) onDelta(d); });
+}
+
+/* ---- per-turn speaker label + intent + instant reply (one streamed call) ---- */
+function phoneTurn(it) {
+  if (phone.abort) { phone.abort.abort(); phone.abort = null; }
+  if (it.who === 'me') return;
+  if (!hasKey()) { if (it.who === 'unk') { it.who = 'them'; renderTranscript(); } return; }
+  streamPhoneSuggestion(it);
+}
+function parseFields(buf, done) {
+  const out = {}; const lines = buf.split('\n');
+  lines.forEach((line, i) => {
+    const m = line.match(/^\s*\**\s*(화자|의도|감정|답변|질문)\s*\**\s*[:：]\s*(.*)$/);
+    if (!m) return;
+    const complete = done || i < lines.length - 1;
+    if (complete || m[1] === '답변' || m[1] === '질문') out[m[1]] = { v: m[2].trim(), complete: complete };
+  });
+  return out;
+}
+function pick(list, v) { v = String(v || ''); for (let i = 0; i < list.length; i++) if (v.indexOf(list[i]) >= 0) return list[i]; return null; }
+async function streamPhoneSuggestion(it) {
+  const ctrl = new AbortController(); phone.abort = ctrl;
+  const known = it.who === 'them';
+  const t0 = it.finalAt || performance.now();
+  const sys = 'You are a real-time assistant for a phone counselor ("상담원", the user) working at the company described in the reference material. The call is captured from a speakerphone, so both voices are mixed and the speaker of the latest utterance may be unknown. Reply ONLY in this exact Korean line format, nothing else:\n' +
+    '화자: 고객 또는 상담원 (who spoke the latest utterance)\n의도: 불만/문의/가격/일정/기타 중 하나\n감정: 차분/긍정/불안/불만/급함 중 하나\n답변: 상담원이 지금 바로 소리 내어 말할 1~2문장 (짧고 공손한 구어체 한국어)\n질문: 이어서 물어볼 질문 1개 (없으면 -)\n' +
+    'If the latest utterance was spoken by 상담원, output only the 화자 line and stop. Use only facts from the reference material and the call; never invent prices, dates or policies — offer to check instead. If the customer is upset, empathize first.' +
+    (known ? ' The latest utterance is from 고객.' : '');
+  let user = '';
+  if (S.goal.trim()) user += '## 상담 목표\n' + S.goal.trim().slice(0, 800) + '\n\n';
+  if (S.knowledge.trim()) user += '## 참고 자료\n' + S.knowledge.trim().slice(0, 6000) + '\n\n';
+  const prev = session.items.filter(i => i.id !== it.id).slice(-12).map(i => (i.who === 'unk' ? '미분류' : whoLabel(i.who)) + ': ' + i.text).join('\n');
+  user += '## 직전 대화\n' + (prev || '(없음)') + '\n\n## 방금 끝난 발화' + (known ? ' (고객)' : ' (화자 미확인)') + '\n' + it.text;
+  let buf = '';
+  const card = { reply: '', question: '', itemId: it.id, streaming: true, latency: null, at: Date.now() };
+  let shown = false; let stopped = false;
+  const apply = done => {
+    const f = parseFields(buf, done);
+    if (f['화자'] && f['화자'].complete && it.who === 'unk' && !it.labelFixed) {
+      it.who = f['화자'].v.indexOf('상담원') >= 0 ? 'me' : 'them'; renderTranscript(); renderOverlay();
+    }
+    if (it.who === 'me' && f['화자'] && f['화자'].complete) { stopped = true; ctrl.abort(); return; }
+    if (f['의도'] && f['의도'].complete) it.intent = pick(INTENTS, f['의도'].v) || '기타';
+    if (f['감정'] && f['감정'].complete) it.emotion = pick(EMOTIONS, f['감정'].v);
+    const reply = f['답변'] ? f['답변'].v : '';
+    if (reply && !shown) {
+      shown = true; card.latency = performance.now() - t0;
+      if (phone.current) phone.history.push(phone.current);
+      phone.history = phone.history.slice(-20);
+      phone.current = card; renderTranscript();
+    }
+    if (shown) {
+      card.reply = reply;
+      const q = f['질문'] ? f['질문'].v : '';
+      card.question = /^(-|없음|—)?$/.test(q) ? '' : q;
+      renderPrompter();
+    }
+  };
+  try {
+    await llmStream(sys, user, d => { if (stopped) return; buf += d; apply(false); }, ctrl.signal);
+    if (!stopped) apply(true);
+  } catch (e) {
+    if (e.name !== 'AbortError') toast('실시간 추천 실패: ' + e.message, 'err');
+  }
+  if (phone.abort === ctrl) phone.abort = null;
+  if (it.who === 'unk') { it.who = 'them'; }
+  card.streaming = false;
+  if (shown) {
+    session.suggest = { replies: [card.reply], questions: card.question ? [card.question] : [], checklist: [], tips: [], at: Date.now() };
+    renderSuggest();
+  }
+  renderTranscript(); renderPrompter(); renderOverlay(); persist();
+}
+function tagHTML(it) {
+  let h = '';
+  if (it.intent) h += '<span class="tag intent-' + INTENTS.indexOf(it.intent) + '">' + esc(it.intent) + '</span>';
+  if (it.emotion) h += '<span class="tag emo">' + esc(it.emotion) + '</span>';
+  return h;
+}
+function renderPrompter() {
+  const box = $('#prompter'); if (!box) return;
+  const show = isPhone();
+  box.classList.toggle('hidden', !show);
+  if (!show) return;
+  const c = phone.current;
+  $('#prReply').innerHTML = c ? esc(c.reply) + (c.streaming ? '<span class="caret"></span>' : '')
+    : '<span class="pr-empty">' + (hasKey() || demoRunning ? '고객이 말을 마치면 바로 할 말을 여기에 크게 띄워 드려요.' : 'API 키를 넣으면 통화 중 실시간 추천이 켜져요. 먼저 ▶ 전화 데모로 미리 보세요.') + '</span>';
+  $('#prQ').innerHTML = c && c.question ? '<b>다음 질문</b>' + esc(c.question) : '';
+  const it = c && session.items.find(i => i.id === c.itemId);
+  $('#prTags').innerHTML = it ? tagHTML(it) : '';
+  $('#prLatency').textContent = c && c.latency != null ? '추천 첫 글자까지 ' + (c.latency / 1000).toFixed(1) + '초' + (session.demo ? ' (데모)' : '') : '';
+  $('#prHistCount').textContent = phone.history.length ? '(' + phone.history.length + ')' : '';
+  $('#prHistList').innerHTML = phone.history.slice().reverse().map(h => '<button class="sg" data-copy="' + esc(h.reply) + '">' + esc(h.reply) + (h.question ? ' <span class="faint">· ' + esc(h.question) + '</span>' : '') + '</button>').join('');
+  $('#chips').innerHTML = quickPhrases().map(p => '<button class="chip" data-copy="' + esc(p) + '">' + esc(p) + '</button>').join('');
+}
+function relabel(id) {
+  const it = session.items.find(i => i.id === id); if (!it) return;
+  it.who = it.who === 'them' ? 'me' : 'them'; it.labelFixed = true;
+  renderTranscript(); renderOverlay(); persist();
+  const last = session.items[session.items.length - 1];
+  if (isPhone() && !session.demo && it === last && it.who === 'them') phoneTurn(it);
+  toast(whoLabel(it.who) + '(으)로 바꿨어요');
+}
+async function refreshDevices(ask) {
+  const sel = $('#micDevice'); if (!sel || !navigator.mediaDevices) return;
+  try {
+    if (ask) { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach(t => t.stop()); }
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications');
+    sel.innerHTML = '<option value="">기본 마이크</option>' + devs.map((d, i) => '<option value="' + esc(d.deviceId) + '">' + esc(d.label || ('마이크 ' + (i + 1))) + '</option>').join('');
+    sel.value = S.micDeviceId || '';
+    if (sel.value !== (S.micDeviceId || '')) sel.value = '';
+  } catch (e) { toast('마이크 목록을 불러오지 못했어요: ' + e.message, 'err'); }
+}
+function setMode(m) {
+  S.mode = m; session.mode = m; saveSettings();
+  if (m !== 'phone' && phone.abort) { phone.abort.abort(); phone.abort = null; }
+  renderAll();
+}
+function runPhoneDemo() {
+  stopAll();
+  const D = window.NEO_PHONE_DEMO;
+  S.mode = 'phone';
+  session = newSession(); session.demo = true; session.title = D.title; session.mode = 'phone';
+  phone.current = null; phone.history = []; lastSummaryCount = 0;
+  if (!S.goal.trim()) S.goal = D.goal;
+  if (!S.knowledge.trim()) S.knowledge = D.knowledge;
+  saveSettings(); bindValues();
+  demoRunning = true; renderAll();
+  const sleep = ms => new Promise(r => { demoTimers.push(setTimeout(r, ms)); });
+  (async () => {
+    for (const L of D.lines) {
+      if (!demoRunning) return;
+      for (let k = 2; k <= L.text.length + 2; k += 3) { setInterimFor('mic', L.text.slice(0, k)); await sleep(60); if (!demoRunning) return; }
+      setInterimFor('mic', '');
+      const it = addItem('auto', L.text);
+      await sleep(380); if (!demoRunning) return;
+      it.who = L.who; it.intent = L.intent || null; it.emotion = L.emotion || null;
+      renderTranscript(); renderOverlay();
+      if (L.who === 'them' && L.reply) {
+        if (phone.current) phone.history.push(phone.current);
+        const card = { reply: '', question: '', itemId: it.id, streaming: true, latency: 620 + Math.round(Math.random() * 280), at: Date.now() };
+        phone.current = card;
+        for (let k = 1; k <= L.reply.length; k += 2) { card.reply = L.reply.slice(0, k); renderPrompter(); await sleep(30); if (!demoRunning) return; }
+        card.reply = L.reply; card.question = L.q || ''; card.streaming = false;
+        session.suggest = { replies: [L.reply], questions: L.q ? [L.q] : [], checklist: [], tips: [], at: Date.now() };
+        renderPrompter(); renderSuggest(); renderOverlay(); persist();
+        await sleep(1700);
+      } else await sleep(800);
+    }
+    session.summary = Object.assign({ at: Date.now() }, JSON.parse(JSON.stringify(D.summary)));
+    demoRunning = false; renderSummary(); renderPrompter(); persist(true); updateUI();
+    toast('전화 데모가 끝났어요. ‘기록’에서 다시 보거나 내보낼 수 있어요.');
+  })();
+  updateUI();
+}
 
 /* ================= UI wiring ================= */
 function statusText() {
   if (demoRunning) return '데모 재생 중';
   if (session.viewOnly) return '기록 보기';
   const on = [];
-  if (sources.mic) on.push(sources.mic.sr ? '마이크(브라우저 인식)' : '마이크');
-  if (sources.display) on.push('회의 오디오');
+  if (sources.mic) on.push(sources.mic.sr ? '마이크(브라우저 인식)' : (sources.mic.rt ? (sources.mic.rt.ready ? '마이크(실시간)' : '마이크(실시간 연결 중)') : '마이크'));
+  if (sources.display) on.push((isPhone() ? '전화/PC 오디오' : '회의 오디오') + (sources.display.rt ? '(실시간)' : ''));
   if (on.length) return '듣는 중 · ' + on.join(' + ') + (pendingSTT ? ' · 전사 ' + pendingSTT + '건 처리 중' : '');
   return pendingSTT ? '전사 처리 중' : '대기 중';
 }
@@ -540,13 +866,20 @@ function updateUI() {
   $('#btnStop').disabled = !live;
   $('#btnDemo').textContent = demoRunning ? '데모 재생 중…' : '▶ 데모 보기';
   $('#btnOverlay').textContent = overlayWin && !overlayWin.closed ? '오버레이 닫기' : '오버레이';
-  $$('#modeSeg button').forEach(b => b.classList.toggle('active', b.getAttribute('data-mode') === session.mode));
+  $$('[data-mode]').forEach(b => b.classList.toggle('active', b.getAttribute('data-mode') === session.mode));
+  const ph = isPhone();
+  const roleTxt = { auto: 'AI가 상담원/고객 구분', me: '→ 상담원', them: '→ 고객' };
+  $('#btnMic small').textContent = ph ? (micRole() === 'auto' ? '스피커폰 · ' + roleTxt.auto : '마이크 ' + roleTxt[micRole()]) : '내 목소리 → ‘나’';
+  $('#btnTab b').textContent = ph ? 'PC 오디오' : '회의 오디오';
+  $('#btnTab small').textContent = ph ? '소프트폰·시스템 소리 ' + roleTxt[tabRole()] : '탭·시스템 소리 → ‘상대방’';
+  $('#btnAudioHelp').textContent = ph ? '전화 연결 방법' : '회의 오디오 연결 방법';
+  if (!demoRunning) $('#btnDemo').textContent = ph ? '▶ 전화 데모' : '▶ 데모 보기';
   $$('[data-provider]').forEach(el => el.classList.toggle('hidden', el.getAttribute('data-provider') !== S.provider));
   $('#kbCount').textContent = '(현재 ' + S.knowledge.length.toLocaleString() + '자)';
   $('#notice').classList.toggle('hidden', !!S.noticeHidden);
   const st = overlayWin && !overlayWin.closed && overlayWin.document.getElementById('ovStatus'); if (st) st.textContent = statusText();
 }
-function renderAll() { renderTranscript(); renderSummary(); renderSuggest(); renderOverlay(); updateUI(); }
+function renderAll() { renderTranscript(); renderSummary(); renderSuggest(); renderPrompter(); renderOverlay(); updateUI(); }
 function fillLangSelects() {
   $$('.lang-select').forEach(sel => {
     let h = sel.getAttribute('data-auto') ? '<option value="auto">자동 감지</option>' : '';
@@ -563,12 +896,12 @@ function bindValues() {
 function onSettingInput(e) {
   const el = e.target; const k = el.getAttribute && el.getAttribute('data-set'); if (!k) return;
   let v = el.type === 'checkbox' ? el.checked : el.value;
-  if (el.type === 'number') v = Math.max(3, Math.min(10, parseInt(v, 10) || 4));
+  if (el.type === 'number') v = k === 'segSec' ? Math.max(3, Math.min(10, parseInt(v, 10) || 4)) : (parseInt(v, 10) || 0);
   S[k] = v; saveSettings();
   if (k === 'provider' || k === 'openaiKey' || k === 'geminiKey') { $('#keyStatus').textContent = ''; $('#keyStatus').className = 'key-status'; renderAll(); }
-  else updateUI();
+  else { updateUI(); if (k === 'quickPhrases') renderPrompter(); }
 }
-function openModal(id) { closeModals(); $('#' + id).classList.add('open'); if (id === 'historyModal') renderHistory(); }
+function openModal(id) { closeModals(); bindValues(); $('#' + id).classList.add('open'); if (id === 'historyModal') renderHistory(); if (id === 'phoneModal') refreshDevices(false); }
 function closeModals() { $$('.modal.open').forEach(m => m.classList.remove('open')); }
 function setTab(name) {
   $$('.tab').forEach(t => t.classList.toggle('active', t.getAttribute('data-tab') === name));
@@ -582,13 +915,15 @@ function init() {
   $('#btnMic').onclick = toggleMic;
   $('#btnTab').onclick = toggleDisplay;
   $('#btnStop').onclick = stopAll;
-  $('#btnDemo').onclick = () => { if (!demoRunning) { runDemo(); setTab('copilot'); } };
+  $('#btnDemo').onclick = () => { if (!demoRunning) { if (S.mode === 'phone') runPhoneDemo(); else { runDemo(); setTab('copilot'); } } };
   $('#btnNew').onclick = () => { stopAll(); persist(true); session = newSession(); lastSummaryCount = 0; renderAll(); toast('새 세션을 시작했어요'); };
   $('#btnSuggest').onclick = () => suggest(true);
   $('#btnSummary').onclick = () => summarize(true);
   $('#btnSettings').onclick = () => openModal('settingsModal');
   $('#btnHistory').onclick = () => openModal('historyModal');
-  $('#btnAudioHelp').onclick = () => openModal('audioModal');
+  $('#btnAudioHelp').onclick = () => openModal(isPhone() ? 'phoneModal' : 'audioModal');
+  $('#btnRefreshDev').onclick = () => refreshDevices(true);
+  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-relabel]'); if (b) relabel(b.getAttribute('data-relabel')); });
   $('#btnOverlay').onclick = toggleOverlay;
   $('#noticeClose').onclick = () => { S.noticeHidden = true; saveSettings(); updateUI(); };
   $('#historyList').onclick = onHistoryClick;
@@ -601,13 +936,15 @@ function init() {
   };
   $('#btnSampleKb').onclick = () => { S.goal = window.NEO_DEMO.goal; S.knowledge = window.NEO_DEMO.knowledge; saveSettings(); bindValues(); updateUI(); };
   $('#btnClearKb').onclick = () => { S.goal = ''; S.knowledge = ''; saveSettings(); bindValues(); updateUI(); };
-  $$('#modeSeg button').forEach(b => b.onclick = () => { S.mode = b.getAttribute('data-mode'); session.mode = S.mode; saveSettings(); renderSuggest(); updateUI(); });
+  $$('[data-mode]').forEach(b => b.onclick = () => setMode(b.getAttribute('data-mode')));
   $$('.tab').forEach(t => t.onclick = () => setTab(t.getAttribute('data-tab')));
   $$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m || e.target.closest('[data-close]')) closeModals(); }));
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModals(); });
   window.addEventListener('beforeunload', () => persist(true));
   renderAll();
   if (location.hash === '#demo') runDemo();
+  else if (location.hash === '#phone-demo') runPhoneDemo();
+  else if (location.hash === '#phone') setMode('phone');
 }
 init();
 })();
